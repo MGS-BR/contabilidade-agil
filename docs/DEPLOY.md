@@ -94,7 +94,7 @@ Não defina `PORT`: o Render informa a porta sozinho.
 
 ## 4. Rotina depois de publicado
 
-- **Atualizar**: cada `git push` na branch `main` gera um deploy novo automaticamente.
+- **Atualizar**: cada `git push` na branch `main` gera um deploy novo automaticamente. Mudanças de estrutura do banco são aplicadas sozinhas na inicialização (`db/05_atualizacao_v2.sql`, idempotente): não é preciso zerar o banco.
 - **Zerar os dados de demonstração** (antes da banca, por exemplo), no seu computador:
   ```bash
   DATABASE_URL="string-do-neon" npm run db:reset
@@ -107,10 +107,11 @@ Não defina `PORT`: o Render informa a porta sozinho.
 
 | Limitação | Efeito | Saída em produção |
 |---|---|---|
-| Disco do Render é temporário | Arquivos enviados (PDF/XML) somem a cada deploy ou reinício; os registros no banco continuam e a tela avisa que o arquivo não está mais disponível | Trocar `server/storage.js` por um armazenamento de objetos (S3, Cloudflare R2, Supabase Storage) |
-| Serviço dorme após 15 min | Primeira visita demora ~1 min | Plano pago do Render (a partir do Starter) |
+| Disco do Render é temporário | Resolvido: os arquivos ficam no PostgreSQL (`STORAGE_DRIVER=banco`, padrão). O Neon gratuito tem 0,5 GB, suficiente para algumas centenas de documentos | Para muitos arquivos, trocar `server/storage.js` por armazenamento de objetos (S3, Cloudflare R2) |
+| Serviço dorme após 15 min | Primeira visita demora ~1 min; documentos na fila de leitura são retomados quando o serviço acorda | Plano pago do Render (a partir do Starter) ou um monitor gratuito (ex.: UptimeRobot) chamando `/api/health` a cada 10 min |
 | Neon dorme após 5 min | Primeira consulta leva alguns segundos (a conexão espera até 15 s) | Plano pago do Neon ou desligar o *scale to zero* |
-| Sem e-mail | Recuperação de senha e notificações (RF02, RF31) não estão implementadas | Serviço de e-mail transacional (Resend, Brevo) |
+| Sem e-mail | Recuperação de senha e notificações (RF02, RF31) não estão implementadas; o administrador/contador redefine senhas pelas telas | Serviço de e-mail transacional (Resend, Brevo) |
+| Limite de login em memória | O bloqueio após 5 erros vale por instância | Redis, se houver mais de uma instância |
 
 ## 6. Problemas comuns
 

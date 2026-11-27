@@ -7,6 +7,8 @@ import './env.js';
  *
  * Roda 01 (DDL), 02 (carga inicial) e 03 (programação avançada).
  * O 04 (testes) não roda aqui porque altera os dados de demonstração.
+ * O 05 (atualização) roda SEMPRE, inclusive com o banco já criado: é
+ * idempotente e leva bancos da versão anterior para a estrutura atual.
  *
  * Em banco gerenciado (Neon etc.) o banco já existe, então o bloco
  * marcado com @local-inicio/@local-fim do script 01 é ignorado, assim
@@ -19,6 +21,15 @@ import { pool } from './db.js';
 
 const DB_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'db');
 const SCRIPTS = ['01_ddl_estrutura.sql', '02_dml_carga_inicial.sql', '03_programacao_avancada.sql'];
+const ATUALIZACAO = '05_atualizacao_v2.sql';
+
+const lerScript = (arquivo) => prepararScript(readFileSync(path.join(DB_DIR, arquivo), 'utf8'));
+
+/** Aplica o script de atualização (idempotente). */
+export async function atualizarEstrutura(client, log = console.log) {
+  log(`[db] Conferindo atualizações (${ATUALIZACAO})...`);
+  await client.query(lerScript(ATUALIZACAO));
+}
 
 export function prepararScript(sql) {
   return sql
@@ -37,7 +48,8 @@ export async function setupDatabase({ reset = false, log = console.log } = {}) {
   const client = await pool.connect();
   try {
     if (!reset && (await schemaExiste(client))) {
-      log('[db] Schema "contabil" já existe. Nada a fazer (use npm run db:reset para recriar).');
+      log('[db] Schema "contabil" já existe (use npm run db:reset para recriar).');
+      await atualizarEstrutura(client, log);
       return false;
     }
     if (reset) {
@@ -46,9 +58,9 @@ export async function setupDatabase({ reset = false, log = console.log } = {}) {
     }
     for (const arquivo of SCRIPTS) {
       log(`[db] Executando ${arquivo}...`);
-      const sql = prepararScript(readFileSync(path.join(DB_DIR, arquivo), 'utf8'));
-      await client.query(sql);
+      await client.query(lerScript(arquivo));
     }
+    await atualizarEstrutura(client, log);
     // Padrões do usuário do banco: valem para qualquer conexão nova,
     // inclusive as abertas pelo pool de conexões do provedor.
     await client.query("ALTER ROLE CURRENT_USER SET search_path = contabil, public");

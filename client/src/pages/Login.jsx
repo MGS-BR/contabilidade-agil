@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Lock, Mail, User } from 'lucide-react';
+import { Building2, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Alert, Spinner } from '../components/ui.jsx';
 
@@ -7,6 +7,13 @@ import { Alert, Spinner } from '../components/ui.jsx';
 const DEMO = {
   CONTADOR: { email: 'carlos.silva@agilcontabil.com.br', descricao: 'Carlos Silva — carteira com 5 empresas' },
   CLIENTE: { email: 'joao@abccomercio.com.br', descricao: 'João Silva — Empresa ABC e Comércio Silva' },
+  ADMIN: { email: 'fernanda.rocha@agilcontabil.com.br', descricao: 'Fernanda Rocha — administradora do escritório' },
+};
+
+const TEXTO_PERFIL = {
+  CONTADOR: 'Acesso completo para gerenciar a carteira de empresas',
+  CLIENTE: 'Acompanhe a contabilidade da sua empresa em tempo real',
+  ADMIN: 'Gestão de contadores, acessos e auditoria do escritório',
 };
 
 export default function Login() {
@@ -44,7 +51,7 @@ export default function Login() {
         setErro('');
       }}
       aria-pressed={perfil === valor}
-      className={`flex-1 rounded-lg px-4 py-3 font-medium transition-all ${perfil === valor ? 'bg-blue-600 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+      className={`min-w-0 flex-1 rounded-lg px-2 py-3 text-sm font-medium transition-all sm:px-4 sm:text-base ${perfil === valor ? 'bg-blue-600 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
     >
       <span className="flex items-center justify-center gap-2">
         <Icone className="h-4 w-4" />
@@ -68,6 +75,7 @@ export default function Login() {
             <div className="mb-6 flex gap-2">
               {aba('CONTADOR', 'Contador', User)}
               {aba('CLIENTE', 'Cliente', Building2)}
+              {aba('ADMIN', 'Admin', ShieldCheck)}
             </div>
             <form onSubmit={entrar} className="space-y-4">
               <label className="block">
@@ -79,7 +87,7 @@ export default function Login() {
                     autoComplete="username"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={perfil === 'CONTADOR' ? 'contador@escritorio.com.br' : 'voce@suaempresa.com.br'}
+                    placeholder={perfil === 'CLIENTE' ? 'voce@suaempresa.com.br' : 'voce@escritorio.com.br'}
                     className="w-full rounded-lg border border-gray-300 py-3 pl-10 pr-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     required
                   />
@@ -119,9 +127,7 @@ export default function Login() {
             </form>
             <div className="mt-6 border-t border-gray-200 pt-6 text-sm">
               <p className="text-center text-gray-600">
-                {perfil === 'CONTADOR'
-                  ? 'Acesso completo para gerenciar a carteira de empresas'
-                  : 'Acompanhe a contabilidade da sua empresa em tempo real'}
+                {TEXTO_PERFIL[perfil]}
               </p>
               <button type="button" onClick={usarDemo} className="mt-3 w-full rounded-lg border border-dashed border-blue-300 px-3 py-2 text-left text-blue-700 hover:bg-blue-50">
                 <span className="block font-medium">Usar conta de demonstração</span>

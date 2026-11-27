@@ -10,11 +10,16 @@
  *   - todas as telas abrem sem erro no console;
  *   - nenhuma tela tem rolagem horizontal (conteúdo "vazando" da largura);
  *   - os fluxos principais funcionam (aprovar, lançar, enviar arquivo,
- *     gerar e liberar relatório, cadastrar conta, validação de CNPJ).
+ *     gerar e liberar relatório, cadastrar conta, validação de CNPJ);
+ *   - versão 2: perfil administrador, busca de CNPJ/CEP (respostas da API
+ *     simuladas no navegador), acessos do cliente, importação do plano,
+ *     XML de NF-e lido em segundo plano → fila de revisão → documento ao
+ *     lado → aprovação, e trilha de auditoria.
  * Capturas de tela vão para tests/screenshots/.
  */
 import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { gerarNFe } from './fixtures/nfe.js';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3000';
 const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
@@ -22,8 +27,12 @@ const OUT = new URL('./screenshots/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 
 const TELAS = { desktop: [1440, 900], tablet: [820, 1180], celular: [390, 844] };
-const CONTADOR = ['Dashboard', 'Documentos', 'Lançamentos', 'Empresas', 'Plano de Contas', 'Relatórios'];
-const CLIENTE = ['Meu Painel', 'Enviar Documentos', 'Relatórios'];
+const MENUS = {
+  CONTADOR: ['Dashboard', 'Fila de revisão', 'Documentos', 'Lançamentos', 'Empresas', 'Plano de Contas', 'Relatórios', 'Auditoria'],
+  CLIENTE: ['Meu Painel', 'Enviar Documentos', 'Relatórios'],
+  ADMIN: ['Administração', 'Usuários e acessos', 'Auditoria'],
+};
+const ABAS = { CONTADOR: 'Contador', CLIENTE: 'Cliente', ADMIN: 'Admin' };
 
 const falhas = [];
 const ok = [];
@@ -31,7 +40,7 @@ const check = (cond, msg) => (cond ? ok.push(msg) : falhas.push(msg));
 
 async function entrar(page, perfil) {
   await page.goto(BASE);
-  await page.getByRole('button', { name: perfil === 'CONTADOR' ? 'Contador' : 'Cliente', exact: true }).click();
+  await page.getByRole('button', { name: ABAS[perfil], exact: true }).click();
   await page.getByRole('button', { name: /Usar conta de demonstração/ }).click();
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.locator('main').waitFor();
@@ -52,7 +61,7 @@ async function semVazamento(page, rotulo) {
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 
 for (const [tela, [w, h]] of Object.entries(TELAS)) {
-  for (const perfil of ['CONTADOR', 'CLIENTE']) {
+  for (const perfil of ['CONTADOR', 'CLIENTE', 'ADMIN']) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, locale: 'pt-BR' });
     const page = await ctx.newPage();
     const erros = [];
@@ -67,7 +76,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
     await entrar(page, perfil);
     const menuFixo = w >= 1024;
 
-    for (const nome of perfil === 'CONTADOR' ? CONTADOR : CLIENTE) {
+    for (const nome of MENUS[perfil]) {
       await irPara(page, nome, menuFixo);
       const seletor = page.getByLabel('Empresa selecionada');
       if (perfil === 'CONTADOR' && (await seletor.count()) && !(await seletor.inputValue())) {
@@ -102,6 +111,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
   await page.waitForLoadState('networkidle');
   const card = page.locator('article', { hasText: 'NF 145 Fornecedor Delta' });
   await card.getByRole('button', { name: 'Documento' }).click();
+  check(await page.getByRole('complementary', { name: 'Documento para conferência' }).isVisible(), 'Fluxo: painel do documento abre ao lado');
   await page.screenshot({ path: `${OUT}fluxo_painel-documento.png`, fullPage: true });
   await card.getByRole('button', { name: 'Aprovar' }).click();
   await page.getByText(/aprovado\./).waitFor();
@@ -177,6 +187,118 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
   await irPara(p2, 'Relatórios', false);
   check(await p2.getByRole('button', { name: 'Visualizar / PDF' }).first().isVisible(), 'Fluxo: cliente vê relatório liberado');
   await ctx2.close();
+}
+
+// ---------------- Fluxos da versão 2 (desktop) ----------------
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', acceptDownloads: true });
+  const page = await ctx.newPage();
+  const erros = [];
+  page.on('pageerror', (e) => erros.push(String(e)));
+  await entrar(page, 'CONTADOR');
+
+  // Busca de CNPJ e CEP: as APIs externas não são chamadas no teste; o
+  // navegador recebe a resposta que o servidor daria.
+  await page.route('**/api/consultas/cnpj/*', (r) => r.fulfill({ json: {
+    cnpj: '19131243000197', razaoSocial: 'OPEN KNOWLEDGE BRASIL', nomeFantasia: 'REDE PELO CONHECIMENTO LIVRE', situacao: 'ATIVA', ativa: true,
+    cnae: '9430800', regimeTributario: null, email: '', telefone: '(11) 2385-1939', logradouro: 'Avenida Paulista 37', numero: '37',
+    complemento: 'ANDAR 4', bairro: 'Bela Vista', cidade: 'Sao Paulo', uf: 'SP', cep: '01311902', fonte: 'BrasilAPI',
+  } }));
+  await page.route('**/api/consultas/cep/*', (r) => r.fulfill({ json: { cep: '01311902', logradouro: 'Avenida Paulista', complemento: '', bairro: 'Bela Vista', cidade: 'São Paulo', uf: 'SP', fonte: 'ViaCEP' } }));
+  await irPara(page, 'Empresas', true);
+  await page.getByRole('button', { name: 'Nova empresa' }).click();
+  await page.getByLabel('CNPJ *').fill('19131243000197');
+  await page.getByText(/Dados preenchidos pela BrasilAPI/).waitFor();
+  await page.waitForTimeout(300);
+  check(await page.getByLabel('Razão social *').inputValue() === 'OPEN KNOWLEDGE BRASIL', 'v2: CNPJ preenche a razão social');
+  check(await page.getByLabel('Cidade').inputValue() === 'São Paulo', 'v2: CEP corrige a cidade com acento');
+  check(await page.getByLabel('Número').inputValue() === '37', 'v2: número do endereço vem do CNPJ');
+  await page.getByLabel('E-mail *').fill('contato@ok.org.br');
+  await page.getByLabel('Começar vazio e importar um CSV').check();
+  await page.screenshot({ path: `${OUT}v2_empresa-busca-cnpj.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Salvar cadastro' }).click();
+  await page.getByText(/OPEN KNOWLEDGE BRASIL cadastrada com o plano de contas vazio/).waitFor();
+  check(true, 'v2: empresa salva com dados da consulta');
+
+  // Acessos do cliente (RF05)
+  await page.getByRole('button', { name: 'Acessos de OPEN KNOWLEDGE BRASIL' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Novo acesso' }).click();
+  await page.getByRole('dialog').getByLabel('Nome').fill('Responsável OKBR');
+  await page.getByRole('dialog').getByLabel('E-mail de login').fill('okbr@ok.org.br');
+  await page.getByRole('dialog').getByRole('button', { name: 'Criar acesso' }).click();
+  await page.getByText(/Acesso criado\. Senha provisória/).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: 'Redefinir senha' }).click();
+  await page.getByRole('dialog', { name: /Redefinir senha/ }).getByRole('button', { name: 'Redefinir' }).click();
+  await page.getByText(/redefinida para/).waitFor();
+  await page.screenshot({ path: `${OUT}v2_acessos-cliente.png` });
+  check(true, 'v2: criar acesso e redefinir senha do cliente');
+  await page.keyboard.press('Escape');
+
+  // Importação do plano (RF07)
+  await irPara(page, 'Plano de Contas', true);
+  const okbr = await page.getByLabel('Empresa selecionada').locator('option', { hasText: 'REDE PELO CONHECIMENTO' }).getAttribute('value');
+  await page.getByLabel('Empresa selecionada').selectOption(okbr);
+  await page.getByText('Plano de contas vazio').waitFor();
+  await page.getByRole('button', { name: 'Importar CSV' }).first().click();
+  const csv = 'codigo;nome;tipo;natureza;analitica\n1;ATIVO;ATIVO;D;N\n1.1;Ativo Circulante;;;N\n1.1.01;Disponível;;;N\n1.1.01.001;Caixa;;;S\n2;PASSIVO;PASSIVO;C;N\n2.1;Fornecedores;;;S';
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({ name: 'plano.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.getByText('Tudo certo. Clique em Importar para gravar.').waitFor();
+  await page.screenshot({ path: `${OUT}v2_importar-plano-previa.png` });
+  await page.getByRole('dialog').getByRole('button', { name: 'Importar', exact: true }).click();
+  await page.getByText(/Plano importado: 6 conta/).waitFor();
+  check(true, 'v2: importação do plano com prévia');
+
+  // XML de NF-e → fila de segundo plano → fila de revisão → aprovação
+  await irPara(page, 'Documentos', true);
+  await page.getByLabel('Empresa selecionada').selectOption('1');
+  await page.waitForLoadState('networkidle');
+  const xml = gerarNFe({ numero: '6001', itens: [{ descricao: 'Cadeira de escritório', ncm: '94013000', cfop: '5102', quantidade: 4, valor: 1596 }] });
+  await page.locator('#upload-documentos input[type=file]').setInputFiles({ name: 'nfe_6001.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await page.getByRole('button', { name: 'Enviar para processamento' }).click();
+  await page.getByText(/Na fila de leitura automática/).waitFor();
+  const linha = page.locator('tr', { hasText: 'nfe_6001.xml' });
+  await linha.getByText('Importado').waitFor({ timeout: 20000 });
+  check(true, 'v2: XML lido em segundo plano e status atualizado sozinho');
+  await page.screenshot({ path: `${OUT}v2_documentos-xml-importado.png`, fullPage: true });
+
+  await irPara(page, 'Fila de revisão', true);
+  const item = page.locator('li', { hasText: 'NF-e nº 6001' });
+  await item.waitFor();
+  await page.screenshot({ path: `${OUT}v2_fila-revisao.png`, fullPage: true });
+  await item.getByRole('button', { name: 'Revisar' }).click();
+  const painel = page.getByRole('complementary', { name: 'Documento para conferência' });
+  await painel.waitFor();
+  await painel.locator('pre').getByText(/infNFe/).first().waitFor();
+  check(await painel.getByRole('cell', { name: /Cadeira de escritório/ }).isVisible(), 'v2: XML e dados extraídos ao lado da sugestão (RF21)');
+  await page.screenshot({ path: `${OUT}v2_revisao-lado-a-lado.png`, fullPage: true });
+  await painel.getByRole('button', { name: 'Aprovar' }).click();
+  await page.getByText(/aprovado\./).waitFor();
+  check(true, 'v2: aprovação a partir da fila');
+
+  await irPara(page, 'Auditoria', true);
+  await page.locator('main ol').getByText('Alteração').first().waitFor();
+  await page.screenshot({ path: `${OUT}v2_auditoria-contador.png`, fullPage: true });
+  check(await page.getByText(/Lançamento #\d+/).first().isVisible(), 'v2: trilha de auditoria lista os eventos');
+  check(erros.length === 0, `v2 contador: sem erros de página${erros.length ? ` → ${erros.join(' | ')}` : ''}`);
+  await ctx.close();
+}
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'pt-BR' });
+  const page = await ctx.newPage();
+  await entrar(page, 'ADMIN');
+  await irPara(page, 'Usuários e acessos', false);
+  await page.getByRole('button', { name: 'Novo contador' }).click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('Nome completo').fill('Contador Teste E2E');
+  await dlg.getByLabel('E-mail de login').fill('contador.e2e@agilcontabil.com.br');
+  await dlg.getByLabel('Registro no CRC').fill('SP-999999/O-9');
+  await dlg.getByRole('checkbox').first().check();
+  await page.screenshot({ path: `${OUT}v2_admin-novo-contador-celular.png` });
+  await dlg.getByRole('button', { name: 'Salvar' }).click();
+  await page.getByText(/Contador Teste E2E cadastrado/).waitFor();
+  await semVazamento(page, 'v2 admin celular: usuários');
+  check(true, 'v2: administrador cadastra contador com carteira');
+  await ctx.close();
 }
 
 await browser.close();

@@ -93,6 +93,9 @@ CREATE TABLE cliente (
     telefone             VARCHAR(20),
     responsavel          VARCHAR(120),
     logradouro           VARCHAR(150),
+    numero               VARCHAR(20),
+    complemento          VARCHAR(80),
+    bairro               VARCHAR(80),
     cidade               VARCHAR(80),
     uf                   CHAR(2)      NOT NULL DEFAULT 'SP',
     cep                  CHAR(8),
@@ -395,6 +398,24 @@ CREATE TABLE log_auditoria (
 );
 
 /* =====================================================================
+   15. ARQUIVO_DOCUMENTO — conteúdo binário do arquivo enviado (1:1 com
+       DOCUMENTO). Fica em tabela separada para que as consultas de
+       DOCUMENTO não carreguem o binário (o PostgreSQL guarda BYTEA grande
+       fora da linha, via TOAST). Garante que o arquivo original continue
+       disponível para auditoria mesmo em hospedagens com disco temporário
+       (RN02, RN07, RNF14).
+   ===================================================================== */
+CREATE TABLE arquivo_documento (
+    documento_id   BIGINT      NOT NULL,
+    conteudo       BYTEA       NOT NULL,
+    gravado_em     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pk_arquivo_documento PRIMARY KEY (documento_id),
+    CONSTRAINT fk_arquivo_documento FOREIGN KEY (documento_id)
+        REFERENCES documento (id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT ck_arquivo_tamanho CHECK (octet_length(conteudo) BETWEEN 1 AND 10485760)
+);
+
+/* =====================================================================
    ÍNDICES CUSTOMIZADOS (além das PKs/UNIQUEs automáticas)
    Justificativas completas no documento de projeto; prova via EXPLAIN
    no script 04.
@@ -437,6 +458,7 @@ CREATE INDEX idx_log_auditoria_registro
 COMMENT ON TABLE escritorio            IS 'Escritório de contabilidade que usa o sistema (tenant).';
 COMMENT ON TABLE usuario               IS 'Usuários do sistema: ADMIN, CONTADOR ou CLIENTE (RF01, RF03).';
 COMMENT ON TABLE cliente               IS 'Empresas clientes atendidas pelo escritório (RF04, RF06).';
+COMMENT ON TABLE arquivo_documento     IS 'Binário do arquivo enviado, 1:1 com documento (RN02, RNF14).';
 COMMENT ON TABLE usuario_cliente       IS 'N:M usuário × empresa: carteira do contador e acesso do usuário-cliente (RF05, RF12).';
 COMMENT ON TABLE conta_contabil        IS 'Plano de contas hierárquico e individualizado por empresa (RF07).';
 COMMENT ON TABLE documento             IS 'Arquivos fiscais enviados para processamento (RF08–RF11, RN02, RN06, RN07).';
@@ -488,7 +510,10 @@ COMMENT ON COLUMN cliente.cnae                IS 'CNAE principal, 7 dígitos.';
 COMMENT ON COLUMN cliente.email               IS 'E-mail para notificações (RF31).';
 COMMENT ON COLUMN cliente.telefone            IS 'Telefone de contato.';
 COMMENT ON COLUMN cliente.responsavel         IS 'Pessoa de contato na empresa.';
-COMMENT ON COLUMN cliente.logradouro          IS 'Endereço (rua e número).';
+COMMENT ON COLUMN cliente.logradouro          IS 'Logradouro (rua, avenida...).';
+COMMENT ON COLUMN cliente.numero              IS 'Número do endereço.';
+COMMENT ON COLUMN cliente.complemento         IS 'Complemento do endereço (sala, andar...).';
+COMMENT ON COLUMN cliente.bairro              IS 'Bairro.';
 COMMENT ON COLUMN cliente.cidade              IS 'Município.';
 COMMENT ON COLUMN cliente.uf                  IS 'Sigla da UF.';
 COMMENT ON COLUMN cliente.cep                 IS 'CEP, só dígitos (8).';
@@ -590,3 +615,7 @@ COMMENT ON COLUMN log_auditoria.dados_anteriores IS 'Linha antes da alteração 
 COMMENT ON COLUMN log_auditoria.dados_novos      IS 'Linha depois da alteração (JSONB). Credenciais mascaradas.';
 COMMENT ON COLUMN log_auditoria.usuario_banco    IS 'Usuário do PostgreSQL que executou o comando.';
 COMMENT ON COLUMN log_auditoria.ocorrido_em      IS 'Momento exato (clock_timestamp).';
+-- arquivo_documento
+COMMENT ON COLUMN arquivo_documento.documento_id IS 'Documento dono do arquivo (PK e FK: relação 1:1).';
+COMMENT ON COLUMN arquivo_documento.conteudo     IS 'Bytes do arquivo original (até 10 MB).';
+COMMENT ON COLUMN arquivo_documento.gravado_em   IS 'Data/hora em que o arquivo foi gravado.';

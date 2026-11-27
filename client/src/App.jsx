@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { useAuth } from './context/AuthContext.jsx';
-import Sidebar, { MENU_CLIENTE, MENU_CONTADOR } from './components/Sidebar.jsx';
+import Sidebar, { menuDoPerfil } from './components/Sidebar.jsx';
 import { Loading } from './components/ui.jsx';
 import Login from './pages/Login.jsx';
 import DashboardContador from './pages/DashboardContador.jsx';
@@ -11,10 +11,18 @@ import Lancamentos from './pages/Lancamentos.jsx';
 import Empresas from './pages/Empresas.jsx';
 import PlanoContas from './pages/PlanoContas.jsx';
 import Relatorios from './pages/Relatorios.jsx';
+import FilaRevisao from './pages/FilaRevisao.jsx';
+import Auditoria from './pages/Auditoria.jsx';
+import Usuarios from './pages/Usuarios.jsx';
+import DashboardAdmin from './pages/DashboardAdmin.jsx';
 
-// Navegação pelo hash da URL (#/lancamentos): recarregar a página e o
-// botão "voltar" do navegador mantêm a tela.
+// Navegação pelo hash da URL (#/lancamentos ou #/lancamentos/123): recarregar
+// a página e o botão "voltar" do navegador mantêm a tela.
 const paginaDoHash = () => window.location.hash.replace(/^#\/?/, '') || 'dashboard';
+const separar = (rota) => {
+  const [pagina, parametro] = rota.split('/');
+  return { pagina, parametro: Number(parametro) || null };
+};
 
 export default function App() {
   const { user, carregando } = useAuth();
@@ -43,15 +51,23 @@ export default function App() {
   }
   if (!user) return <Login />;
 
-  const contador = user.tipo === 'CONTADOR';
-  const itens = contador ? MENU_CONTADOR : MENU_CLIENTE;
-  const atual = itens.some((i) => i.id === pagina) ? pagina : 'dashboard';
+  const itens = menuDoPerfil(user.tipo);
+  const rota = separar(pagina);
+  const atual = itens.some((i) => i.id === rota.pagina) ? rota.pagina : 'dashboard';
   const titulo = itens.find((i) => i.id === atual)?.label;
 
+  const paineis = {
+    ADMIN: <DashboardAdmin onNavegar={navegar} />,
+    CONTADOR: <DashboardContador onNavegar={navegar} />,
+    CLIENTE: <DashboardCliente />,
+  };
   const telas = {
-    dashboard: contador ? <DashboardContador onNavegar={navegar} /> : <DashboardCliente />,
+    dashboard: paineis[user.tipo],
+    fila: <FilaRevisao onNavegar={navegar} />,
+    auditoria: <Auditoria />,
+    usuarios: <Usuarios />,
     documentos: <Documentos />,
-    lancamentos: <Lancamentos />,
+    lancamentos: <Lancamentos foco={rota.parametro} />,
     empresas: <Empresas onNavegar={navegar} />,
     'plano-de-contas': <PlanoContas />,
     relatorios: <Relatorios />,

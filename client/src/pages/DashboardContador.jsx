@@ -1,4 +1,4 @@
-import { Bot, CircleCheckBig, Clock, FileText, Newspaper, TrendingUp } from 'lucide-react';
+import { Bot, CircleCheckBig, Clock, FileText, FileWarning, Newspaper, TrendingUp } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useApi } from '../lib/hooks.js';
 import { data, dataHora, moeda, numero } from '../lib/format.js';
@@ -27,6 +27,18 @@ export default function DashboardContador({ onNavegar }) {
       {carregando && !dados && <Loading />}
       {dados && (
         <>
+          {(dados.lancamentosPendentes > 0 || dados.documentosComFalha > 0) && (
+            <div className="mb-6 flex flex-col gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 sm:flex-row sm:items-center sm:justify-between">
+              <p className="flex items-start gap-2">
+                <FileWarning className="mt-0.5 h-5 w-5 shrink-0" />
+                <span>
+                  {dados.lancamentosPendentes} lançamento(s) aguardando a sua decisão
+                  {dados.documentosComFalha > 0 && ` e ${dados.documentosComFalha} documento(s) com falha de leitura`}.
+                </span>
+              </p>
+              <button type="button" onClick={() => onNavegar('fila')} className="shrink-0 rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700">Abrir a fila de revisão</button>
+            </div>
+          )}
           <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 xl:grid-cols-4">
             <StatCard title="Documentos pendentes" value={dados.documentosPendentes} icon={FileText} color="blue" helper="Aguardando análise ou aprovação" />
             <StatCard title="Lançamentos a revisar" value={dados.lancamentosPendentes} icon={TrendingUp} color="yellow" helper="Sugestões pendentes ou corrigidas" />

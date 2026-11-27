@@ -1,18 +1,21 @@
-import { useMemo, useState } from 'react';
-import { CircleCheckBig, CircleX, CloudUpload, Download, Eye, FileText, Funnel, Info, Search, Send, Trash2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CircleCheckBig, CircleX, CloudUpload, Download, Eye, FileText, Funnel, History, Info, RotateCw, Search, Send, Trash2, TriangleAlert, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api, abrirArquivo } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { dataHora, tamanhoArquivo } from '../lib/format.js';
-import { STATUS_DOCUMENTO, TIPOS_DOCUMENTO, rotuloTipoDocumento } from '../lib/dominio.js';
+import { STATUS_DOCUMENTO, TIPOS_DOCUMENTO, emProcessamento, rotuloTipoDocumento } from '../lib/dominio.js';
 import CompanySelector from '../components/CompanySelector.jsx';
-import { Alert, Badge, Button, EmptyState, Loading, Modal, PageHeader, inputClass } from '../components/ui.jsx';
+import VisualizadorArquivo from '../components/VisualizadorArquivo.jsx';
+import DadosExtraidos from '../components/DadosExtraidos.jsx';
+import HistoricoAuditoria from '../components/HistoricoAuditoria.jsx';
+import { Alert, Badge, Button, EmptyState, Loading, Modal, PageHeader, Spinner, inputClass } from '../components/ui.jsx';
 
 const POR_PAGINA = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
 
 function PainelUpload({ empresa, onEnviado }) {
-  const [tipo, setTipo] = useState('NOTA_FISCAL');
+  const [tipo, setTipo] = useState('AUTO');
   const [arquivos, setArquivos] = useState([]);
   const [aviso, setAviso] = useState(null);
   const [resultados, setResultados] = useState([]);
@@ -138,10 +141,13 @@ function PainelUpload({ empresa, onEnviado }) {
                         <p className="truncate font-medium text-gray-900">{r.nomeArquivo}</p>
                         <p className="text-sm text-gray-600">
                           {r.ok
-                            ? r.processamento === 'DIRETO'
-                              ? `Importado diretamente, sem IA${r.chaveNFe ? ' · chave da NF-e identificada' : ''}.`
-                              : 'Recebido. Aguardando leitura por OCR/IA e revisão do contador.'
+                            ? r.emFila
+                              ? `Na fila de leitura automática${r.chaveNFe ? ' · chave da NF-e identificada' : ''}. O status abaixo atualiza sozinho.`
+                              : r.processamento === 'DIRETO'
+                                ? 'Guardado (XML/JSON que não é NF-e nem lançamento contábil).'
+                                : 'Recebido. Aguardando leitura por OCR/IA e revisão do contador.'
                             : r.erro}
+                          {r.tipoDetectado && <span className="block text-xs text-gray-500">Tipo identificado: {rotuloTipoDocumento(r.tipoDetectado)}</span>}
                         </p>
                       </div>
                     </div>
@@ -171,7 +177,29 @@ export default function Documentos() {
   const [rejeitar, setRejeitar] = useState(null);
   const [motivo, setMotivo] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const [visualizar, setVisualizar] = useState(null);
+  const [historico, setHistorico] = useState(null);
   const { dados, erro, carregando, recarregar } = useApi(selectedCompany ? `/documentos?empresa=${selectedCompany.id}` : null);
+
+  // Acompanha os documentos na fila de leitura (RF11/RF19): consulta só o
+  // status a cada 2 s (depois de 1 min, a cada 10 s) e recarrega a lista
+  // quando algum terminar. Para sozinho depois de ~10 min.
+  const [ciclo, setCiclo] = useState(0);
+  const naFila = useMemo(() => (dados || []).filter(emProcessamento), [dados]);
+  useEffect(() => setCiclo(0), [naFila]);
+  useEffect(() => {
+    if (!naFila.length || ciclo > 80) return undefined;
+    const t = setTimeout(async () => {
+      try {
+        const atuais = await api(`/documentos/status?ids=${naFila.map((d) => d.id).join(',')}`);
+        if (atuais.some((a) => a.status !== naFila.find((d) => d.id === a.id)?.status)) return recarregar();
+      } catch {
+        /* tenta de novo no próximo ciclo */
+      }
+      setCiclo((c) => c + 1);
+    }, ciclo < 30 ? 2000 : 10000);
+    return () => clearTimeout(t);
+  }, [naFila, ciclo, recarregar]);
 
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -207,15 +235,35 @@ export default function Documentos() {
     }
   };
 
+  const reprocessar = async (d) => {
+    try {
+      await api(`/documentos/${d.id}/reprocessar`, { method: 'POST', body: {} });
+      setAviso({ tipo: 'info', texto: `${d.nomeArquivo} voltou para a fila de leitura.` });
+      recarregar();
+    } catch (err) {
+      setAviso({ tipo: 'erro', texto: err.message });
+    }
+  };
+
   const inativa = selectedCompany?.status === 'INATIVO';
   const acoes = (d) => (
     <div className="flex items-center justify-end gap-1">
-      <button type="button" onClick={() => abrir(d, false)} className="rounded-lg p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600" title="Visualizar" aria-label={`Visualizar ${d.nomeArquivo}`}>
+      <button type="button" onClick={() => (d.temArquivo ? setVisualizar(d) : abrir(d, false))} className="rounded-lg p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600" title="Visualizar" aria-label={`Visualizar ${d.nomeArquivo}`}>
         <Eye className="h-4 w-4" />
       </button>
       <button type="button" onClick={() => abrir(d, true)} className="rounded-lg p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600" title="Baixar" aria-label={`Baixar ${d.nomeArquivo}`}>
         <Download className="h-4 w-4" />
       </button>
+      {!cliente && d.status === 'FALHA' && (
+        <button type="button" onClick={() => reprocessar(d)} className="rounded-lg p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600" title="Processar de novo" aria-label={`Processar de novo ${d.nomeArquivo}`}>
+          <RotateCw className="h-4 w-4" />
+        </button>
+      )}
+      {!cliente && (
+        <button type="button" onClick={() => setHistorico({ tabela: 'documento', id: d.id, titulo: d.nomeArquivo })} className="rounded-lg p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600" title="Histórico de auditoria" aria-label={`Histórico de ${d.nomeArquivo}`}>
+          <History className="h-4 w-4" />
+        </button>
+      )}
       {!cliente && !['APROVADO', 'REJEITADO'].includes(d.status) && (
         <button type="button" onClick={() => { setRejeitar(d); setMotivo(''); }} className="rounded-lg p-2 text-gray-600 hover:bg-red-50 hover:text-red-600" title="Rejeitar documento" aria-label={`Rejeitar ${d.nomeArquivo}`}>
           <CircleX className="h-4 w-4" />
@@ -226,8 +274,17 @@ export default function Documentos() {
 
   const statusCelula = (d) => (
     <div className="flex flex-col items-start gap-1">
-      <Badge className={STATUS_DOCUMENTO[d.status].cor}>{STATUS_DOCUMENTO[d.status].rotulo}</Badge>
-      {d.confianca !== null && <span className="text-xs text-gray-500">Confiança IA: {Math.round(d.confianca)}% ({d.faixaConfianca.toLowerCase()})</span>}
+      <Badge className={STATUS_DOCUMENTO[d.status].cor} icon={emProcessamento(d) ? undefined : d.status === 'FALHA' ? TriangleAlert : undefined}>
+        {emProcessamento(d) && <Spinner className="h-3 w-3" />}{STATUS_DOCUMENTO[d.status].rotulo}
+      </Badge>
+      {d.confianca !== null && <span className="text-xs text-gray-500">Confiança {d.motor === 'OCR_IA' ? 'IA' : 'da classificação'}: {Math.round(d.confianca)}% ({d.faixaConfianca.toLowerCase()})</span>}
+      {!cliente && d.sugestoes > 0 && <span className="text-xs text-gray-500">{d.sugestoes} sugestão(ões) de lançamento</span>}
+      {d.motivoFalha && (
+        <span className="max-w-xs whitespace-normal text-xs text-orange-800">
+          {d.motivoFalha}{cliente && ' Envie o arquivo correto de novo.'}
+        </span>
+      )}
+      {d.avisos?.length > 0 && !d.motivoFalha && <span className="max-w-xs whitespace-normal text-xs text-yellow-800">{d.avisos.length} aviso(s) na leitura</span>}
       {d.motivoRejeicao && <span className="max-w-xs whitespace-normal text-xs text-red-700">{d.motivoRejeicao}</span>}
     </div>
   );
@@ -349,6 +406,25 @@ export default function Documentos() {
           )}
         </>
       )}
+
+      <Modal aberto={Boolean(visualizar)} titulo={visualizar?.nomeArquivo || ''} onClose={() => setVisualizar(null)} largura="max-w-5xl">
+        {visualizar && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <VisualizadorArquivo documento={{ id: visualizar.id, nome: visualizar.nomeArquivo, formato: visualizar.formato }} altura="h-[60vh]" />
+            <div className="space-y-3 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Badge className={STATUS_DOCUMENTO[visualizar.status].cor}>{STATUS_DOCUMENTO[visualizar.status].rotulo}</Badge>
+                <Badge>{rotuloTipoDocumento(visualizar.tipo)}</Badge>
+              </div>
+              <p className="text-gray-600">Enviado por {visualizar.enviadoPor} em {dataHora(visualizar.dataUpload)}</p>
+              {visualizar.motivoFalha && <Alert tipo="aviso">{visualizar.motivoFalha}</Alert>}
+              {visualizar.motivoRejeicao && <Alert tipo="erro">Rejeitado: {visualizar.motivoRejeicao}</Alert>}
+              {visualizar.dados ? <DadosExtraidos dados={visualizar.dados} /> : <p className="text-gray-500">{visualizar.processamento === 'IA' ? 'Aguardando leitura por OCR + IA.' : 'Sem dados extraídos.'}</p>}
+            </div>
+          </div>
+        )}
+      </Modal>
+      <HistoricoAuditoria alvo={historico} onClose={() => setHistorico(null)} />
 
       <Modal
         aberto={Boolean(rejeitar)}

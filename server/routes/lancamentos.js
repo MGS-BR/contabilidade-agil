@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query, withTransaction } from '../db.js';
 import { exigirEmpresa, somenteContador } from '../auth.js';
 import { badRequest, notFound } from '../errors.js';
+import { empresasDaConsulta, filtroPeriodo } from './documentos.js';
 
 const router = Router();
 
@@ -19,7 +20,8 @@ const SELECT_LANCAMENTO = `
            'id', d.id, 'nome', d.nome_arquivo, 'tipo', d.tipo_documento, 'formato', d.formato,
            'status', d.status, 'dataUpload', d.data_upload,
            'confianca', a.nivel_confianca, 'faixa', fn_classificar_confianca(a.nivel_confianca),
-           'motor', a.motor, 'dados', a.dados_extraidos) END AS documento,
+           'motor', a.motor, 'dados', a.dados_extraidos, 'enviadoPor', ud.nome) END AS documento,
+         round(EXTRACT(EPOCH FROM (now() - l.criado_em)) / 3600, 1) AS "horasAguardando",
          (SELECT json_agg(json_build_object('acao', r.acao, 'observacao', r.observacao,
                    'usuario', ur.nome, 'data', r.data_revisao) ORDER BY r.data_revisao)
             FROM revisao_contabil r JOIN usuario ur ON ur.id = r.usuario_id
@@ -28,14 +30,34 @@ const SELECT_LANCAMENTO = `
   JOIN cliente c ON c.id = l.cliente_id
   LEFT JOIN usuario ua ON ua.id = l.aprovado_por
   LEFT JOIN documento d ON d.id = l.documento_id
+  LEFT JOIN usuario ud ON ud.id = d.enviado_por
   LEFT JOIN analise_documento a ON a.documento_id = d.id`;
 
+// Lista de lançamentos de uma empresa ou da carteira inteira
+// (empresa=todas: fila de revisão, RF20), com filtros de status,
+// origem, período (data do lançamento) e confiança.
 router.get('/lancamentos', somenteContador, async (req, res) => {
-  const empresaId = exigirEmpresa(req, req.query.empresa);
+  const params = [empresasDaConsulta(req)];
+  let filtro = '';
+  if (req.query.status && req.query.status !== 'all') {
+    params.push(String(req.query.status).split(','));
+    filtro += ` AND l.status = ANY($${params.length})`;
+  }
+  if (req.query.origem && req.query.origem !== 'all') {
+    params.push(String(req.query.origem).split(','));
+    filtro += ` AND l.origem = ANY($${params.length})`;
+  }
+  if (req.query.faixa && req.query.faixa !== 'all') {
+    params.push(req.query.faixa);
+    filtro += ` AND fn_classificar_confianca(a.nivel_confianca) = $${params.length}`;
+  }
+  filtro += filtroPeriodo(req, 'l.data_lancamento', params);
+  const ordem = req.query.ordem === 'antigos'
+    ? 'l.criado_em, l.id'
+    : "CASE WHEN l.status IN ('PENDENTE','CORRIGIDO') THEN 0 ELSE 1 END, l.data_lancamento DESC, l.id DESC";
   const { rows } = await query(
-    `${SELECT_LANCAMENTO} WHERE l.cliente_id = $1
-     ORDER BY CASE WHEN l.status IN ('PENDENTE','CORRIGIDO') THEN 0 ELSE 1 END, l.data_lancamento DESC, l.id DESC`,
-    [empresaId],
+    `${SELECT_LANCAMENTO} WHERE l.cliente_id = ANY($1) ${filtro} ORDER BY ${ordem} LIMIT 500`,
+    params,
   );
   res.json(rows);
 });

@@ -20,6 +20,7 @@ router.get('/dashboard/contador', somenteContador, async (req, res) => {
             AND aprovado_em >= date_trunc('month', now()))::int AS "aprovadosNoMes",
          (SELECT count(*) FROM analise_documento a JOIN documento d ON d.id = a.documento_id
            WHERE d.cliente_id = ANY($1) AND a.motor = 'OCR_IA')::int AS "analisesIA",
+         (SELECT count(*) FROM documento WHERE cliente_id = ANY($1) AND status = 'FALHA')::int AS "documentosComFalha",
          (SELECT count(*) FROM documento WHERE cliente_id = ANY($1) AND tipo_processamento = 'IA'
             AND status IN ('PENDENTE','PROCESSANDO'))::int AS "aguardandoIA"`,
       [ids],

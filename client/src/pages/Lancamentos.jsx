@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Bot, CopyPlus, Download, Eye, FileText, Funnel, Plus, Save, Search, SquarePen, ThumbsDown, ThumbsUp,
+  Bot, CopyPlus, Download, Eye, FileText, Funnel, History, Plus, Save, Search, SquarePen, ThumbsDown, ThumbsUp,
   Trash2, TrendingDown, TrendingUp, TriangleAlert, X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -9,6 +9,9 @@ import { useApi } from '../lib/hooks.js';
 import { data, dataHora, fimDoMes, hojeISO, inicioDoMes, lerValor, moeda } from '../lib/format.js';
 import { ORIGEM_LANCAMENTO, STATUS_LANCAMENTO, rotuloTipoDocumento } from '../lib/dominio.js';
 import CompanySelector from '../components/CompanySelector.jsx';
+import VisualizadorArquivo from '../components/VisualizadorArquivo.jsx';
+import DadosExtraidos from '../components/DadosExtraidos.jsx';
+import HistoricoAuditoria from '../components/HistoricoAuditoria.jsx';
 import { Alert, Badge, Button, Campo, EmptyState, Loading, Modal, PageHeader, inputClass } from '../components/ui.jsx';
 
 const novaPartida = (conta = '') => ({ chave: Math.random().toString(36).slice(2), conta, debito: '', credito: '' });
@@ -85,48 +88,40 @@ function FormLancamento({ form, setForm, contas, onSalvar, onCancelar, salvando,
   );
 }
 
-/** Painel do documento de origem, para conferir a sugestão da IA. */
-function PainelDocumento({ lancamento, onAprovar, onReprovar, onFechar, onAbrirArquivo }) {
+const MOTORES = { OCR_IA: 'OCR + IA', XML_PARSER: 'XML da NF-e (sem IA)', JSON_IMPORT: 'Importação JSON (sem IA)' };
+
+/**
+ * Documento de origem ao lado da sugestão (RF21): o arquivo original
+ * embutido, os dados extraídos e a confiança, para conferir antes de aprovar.
+ */
+function PainelDocumento({ lancamento, onAprovar, onReprovar, onFechar }) {
   const doc = lancamento.documento;
-  const dados = doc.dados && typeof doc.dados === 'object' ? Object.entries(doc.dados) : [];
   const pendente = ['PENDENTE', 'CORRIGIDO'].includes(lancamento.status);
   return (
-    <aside className="h-fit rounded-lg border border-blue-200 bg-white p-4 shadow-sm sm:p-6">
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <FileText className="h-5 w-5 text-blue-600" />
-          <h3 className="font-semibold text-gray-900">Documento para conferência</h3>
+    <aside className="h-fit rounded-lg border border-blue-200 bg-white p-4 shadow-sm sm:p-5 xl:sticky xl:top-4" aria-label="Documento para conferência">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <FileText className="h-5 w-5 shrink-0 text-blue-600" />
+          <h3 className="truncate font-semibold text-gray-900">Documento para conferência</h3>
         </div>
         <button type="button" onClick={onFechar} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Fechar painel do documento"><X className="h-4 w-4" /></button>
       </div>
-      <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-        <p className="break-all font-medium text-gray-900">{doc.nome}</p>
-        <p className="text-sm text-gray-600">{rotuloTipoDocumento(doc.tipo)} · enviado em {dataHora(doc.dataUpload)}</p>
-        <Button variante="primario" icon={Eye} onClick={() => onAbrirArquivo(doc)} className="mt-3 w-full">Visualizar arquivo</Button>
-      </div>
-      <div className="mt-4 space-y-2 text-sm">
+      <p className="mb-3 text-xs text-gray-600">{rotuloTipoDocumento(doc.tipo)} · enviado {doc.enviadoPor ? `por ${doc.enviadoPor} ` : ''}em {dataHora(doc.dataUpload)}</p>
+      <VisualizadorArquivo documento={doc} altura="h-[22rem] sm:h-[28rem]" />
+      <div className="mt-4 space-y-3 text-sm">
         <p>
-          <strong>Leitura:</strong> {doc.motor === 'OCR_IA' ? 'OCR + IA' : doc.motor === 'XML_PARSER' ? 'XML da NF-e' : doc.motor === 'JSON_IMPORT' ? 'Importação JSON' : '—'}
+          <strong>Leitura:</strong> {MOTORES[doc.motor] || '—'}
           {doc.confianca !== null && <> · confiança <strong>{Math.round(doc.confianca)}%</strong> ({doc.faixa.toLowerCase()})</>}
         </p>
-        {dados.length > 0 && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg bg-gray-50 p-3 text-xs">
-            {dados.map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="font-medium capitalize text-gray-600">{k.replaceAll('_', ' ')}</dt>
-                <dd className="break-words text-gray-900">{Array.isArray(v) ? v.join(', ') : v === null ? '—' : String(v)}</dd>
-              </div>
-            ))}
-          </dl>
+        {doc.faixa === 'BAIXA' && (
+          <div className="flex gap-2 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+            <TriangleAlert className="h-5 w-5 shrink-0" />
+            <span>Confiança baixa: confira valor, data e contas com atenção antes de aprovar.</span>
+          </div>
         )}
+        <DadosExtraidos dados={doc.dados} />
         <p><strong>Valor do lançamento:</strong> {moeda(lancamento.valorTotal)}</p>
       </div>
-      {doc.faixa === 'BAIXA' && (
-        <div className="mt-4 flex gap-2 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
-          <TriangleAlert className="h-5 w-5 shrink-0" />
-          <span>Confiança baixa: confira valor, data e contas com atenção antes de aprovar.</span>
-        </div>
-      )}
       {pendente && (
         <div className="mt-4 grid grid-cols-2 gap-2">
           <Button variante="sucesso" onClick={onAprovar}>Aprovar</Button>
@@ -137,10 +132,14 @@ function PainelDocumento({ lancamento, onAprovar, onReprovar, onFechar, onAbrirA
   );
 }
 
-export default function Lancamentos() {
+export default function Lancamentos({ foco }) {
   const { selectedCompany } = useAuth();
   const empresaId = selectedCompany?.id;
-  const lista = useApi(empresaId ? `/lancamentos?empresa=${empresaId}` : null);
+  const [periodo, setPeriodo] = useState({ inicio: '', fim: '' });
+  const consulta = new URLSearchParams({ empresa: String(empresaId || '') });
+  if (periodo.inicio) consulta.set('inicio', periodo.inicio);
+  if (periodo.fim) consulta.set('fim', periodo.fim);
+  const lista = useApi(empresaId ? `/lancamentos?${consulta}` : null);
   const plano = useApi(empresaId ? `/empresas/${empresaId}/contas` : null);
   const contas = useMemo(() => (plano.dados || []).filter((c) => c.analitica && c.ativa), [plano.dados]);
 
@@ -155,6 +154,8 @@ export default function Lancamentos() {
   const [motivo, setMotivo] = useState('');
   const [excluir, setExcluir] = useState(null);
   const [exportar, setExportar] = useState(null);
+  const [historico, setHistorico] = useState(null);
+  const [focado, setFocado] = useState(null);
   const inativa = selectedCompany?.status === 'INATIVO';
 
   const filtrados = useMemo(() => {
@@ -164,6 +165,16 @@ export default function Lancamentos() {
       (!q || l.descricao.toLowerCase().includes(q) || l.documento?.nome.toLowerCase().includes(q) ||
         l.itens.some((i) => i.conta.includes(q) || i.contaNome.toLowerCase().includes(q))));
   }, [lista.dados, filtro, busca]);
+
+  // Vindo da fila de revisão (#/lancamentos/ID): abre o documento ao lado e rola até o cartão.
+  useEffect(() => {
+    if (!foco || focado === foco || !lista.dados) return;
+    const alvo = lista.dados.find((l) => l.id === foco);
+    if (!alvo) return;
+    setFocado(foco);
+    if (alvo.documento) setSelecionado(alvo.id);
+    setTimeout(() => document.getElementById(`lancamento-${foco}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }, [foco, focado, lista.dados]);
 
   const executar = async (fn, sucesso) => {
     setAviso(null);
@@ -241,14 +252,6 @@ export default function Lancamentos() {
     }
   };
 
-  const abrirDoc = async (doc) => {
-    try {
-      await abrirArquivo(`/documentos/${doc.id}/arquivo`);
-    } catch (err) {
-      setAviso({ tipo: 'aviso', texto: err.message });
-    }
-  };
-
   return (
     <div>
       <PageHeader
@@ -292,6 +295,11 @@ export default function Lancamentos() {
                 </select>
               </div>
             </div>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <Campo label="Data de" className="sm:w-44"><input type="date" value={periodo.inicio} onChange={(e) => setPeriodo({ ...periodo, inicio: e.target.value })} className={inputClass} /></Campo>
+              <Campo label="até" className="sm:w-44"><input type="date" value={periodo.fim} onChange={(e) => setPeriodo({ ...periodo, fim: e.target.value })} className={inputClass} /></Campo>
+              {(periodo.inicio || periodo.fim) && <Button variante="suave" onClick={() => setPeriodo({ inicio: '', fim: '' })}>Limpar período</Button>}
+            </div>
           </div>
 
           {lista.erro && <Alert tipo="erro" className="mb-4">{lista.erro}</Alert>}
@@ -310,7 +318,7 @@ export default function Lancamentos() {
                 const totalC = l.itens.filter((i) => i.tipo === 'C').reduce((s, i) => s + i.valor, 0);
                 const ultimaRevisao = l.revisoes?.at(-1);
                 return (
-                  <div key={l.id} className={aberto ? 'grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]' : ''}>
+                  <div key={l.id} id={`lancamento-${l.id}`} className={`scroll-mt-4 ${aberto ? 'grid grid-cols-1 items-start gap-6 xl:grid-cols-2' : ''}`}>
                     {/* @container: o layout do cartão segue a largura do próprio cartão
                         (que encolhe quando o painel do documento abre ao lado). */}
                     <article className={`@container overflow-hidden rounded-lg border bg-white ${aberto ? 'border-blue-400 shadow-sm' : 'border-gray-200'}`}>
@@ -342,6 +350,7 @@ export default function Lancamentos() {
                             {l.documento && (
                               <Button variante="suave" icon={Eye} onClick={() => setSelecionado(aberto ? null : l.id)}>{aberto ? 'Ocultar documento' : 'Documento'}</Button>
                             )}
+                            <Button variante="suave" icon={History} onClick={() => setHistorico({ tabela: 'lancamento', id: l.id, titulo: l.descricao })} aria-label={`Histórico de ${l.descricao}`} title="Histórico de auditoria" />
                           </div>
                         </div>
                         {/* Partidas em lista quando o cartão é estreito (celular) */}
@@ -396,7 +405,7 @@ export default function Lancamentos() {
                       </div>
                     </article>
                     {aberto && (
-                      <PainelDocumento lancamento={l} onAprovar={() => aprovar(l)} onReprovar={() => { setReprovar(l); setMotivo(''); }} onFechar={() => setSelecionado(null)} onAbrirArquivo={abrirDoc} />
+                      <PainelDocumento lancamento={l} onAprovar={() => aprovar(l)} onReprovar={() => { setReprovar(l); setMotivo(''); }} onFechar={() => setSelecionado(null)} />
                     )}
                   </div>
                 );
@@ -408,6 +417,8 @@ export default function Lancamentos() {
           )}
         </>
       )}
+
+      <HistoricoAuditoria alvo={historico} onClose={() => setHistorico(null)} />
 
       <Modal aberto={Boolean(reprovar)} titulo="Reprovar sugestão" onClose={() => setReprovar(null)}
         rodape={<><Button variante="secundario" onClick={() => setReprovar(null)}>Cancelar</Button><Button variante="perigo" onClick={confirmarReprovacao} disabled={motivo.trim().length < 10}>Reprovar</Button></>}>

@@ -24,16 +24,21 @@ export const ORIGEM_LANCAMENTO = {
 };
 
 export const TIPOS_DOCUMENTO = [
+  { valor: 'AUTO', rotulo: 'Identificar automaticamente', descricao: 'XML de NF-e e JSON contábil são reconhecidos pelo conteúdo; PDF e imagens, pelo nome do arquivo (extrato, comprovante, nota...)', aceitos: '.pdf,.jpg,.jpeg,.png,.xml,.json' },
   { valor: 'NOTA_FISCAL', rotulo: 'Nota Fiscal', descricao: 'PDF, JPG ou PNG para leitura por OCR e IA', aceitos: '.pdf,.jpg,.jpeg,.png' },
   { valor: 'COMPROVANTE', rotulo: 'Comprovante de pagamento', descricao: 'Recibos, boletos e comprovantes bancários', aceitos: '.pdf,.jpg,.jpeg,.png' },
   { valor: 'EXTRATO', rotulo: 'Extrato bancário', descricao: 'Extratos em PDF ou imagem', aceitos: '.pdf,.jpg,.jpeg,.png' },
-  { valor: 'XML_NFE', rotulo: 'XML de NF-e', descricao: 'Importação direta, sem IA (a chave de acesso é lida do XML)', aceitos: '.xml' },
-  { valor: 'JSON_CONTABIL', rotulo: 'JSON contábil', descricao: 'Importação direta, sem IA', aceitos: '.json' },
+  { valor: 'XML_NFE', rotulo: 'XML de NF-e', descricao: 'Leitura direta do XML, sem IA: extrai emitente, itens e valores e gera a sugestão de lançamento', aceitos: '.xml' },
+  { valor: 'JSON_CONTABIL', rotulo: 'JSON contábil', descricao: 'Lançamentos prontos em JSON (data, descrição e partidas), importados sem IA', aceitos: '.json' },
   { valor: 'CONTRATO', rotulo: 'Contrato', descricao: 'Documentos de apoio para auditoria', aceitos: '.pdf,.jpg,.jpeg,.png' },
   { valor: 'OUTRO', rotulo: 'Outro documento', descricao: 'Arquivo contábil complementar', aceitos: '.pdf,.jpg,.jpeg,.png,.xml,.json' },
 ];
 
 export const rotuloTipoDocumento = (v) => TIPOS_DOCUMENTO.find((t) => t.valor === v)?.rotulo || v;
+
+/** Tipos lidos automaticamente pela fila do servidor (XML/JSON). */
+export const TIPOS_PROCESSADOS = ['XML_NFE', 'JSON_CONTABIL'];
+export const emProcessamento = (d) => TIPOS_PROCESSADOS.includes(d.tipo) && ['PENDENTE', 'PROCESSANDO'].includes(d.status);
 
 export const REGIMES = [
   { valor: 'SIMPLES_NACIONAL', rotulo: 'Simples Nacional' },

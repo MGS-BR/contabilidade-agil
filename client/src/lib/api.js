@@ -64,10 +64,15 @@ export async function api(caminho, { method = 'GET', body, form } = {}) {
   return dados;
 }
 
-/** Baixa um arquivo protegido (precisa do token) e abre ou salva no navegador. */
-export async function abrirArquivo(caminho, { nome, baixar = false } = {}) {
+/** Baixa um arquivo protegido (precisa do token) como Blob. */
+export async function baixarBlob(caminho) {
   const token = lerToken();
-  const res = await fetch(`/api${caminho}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  let res;
+  try {
+    res = await fetch(`/api${caminho}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(0, 'Não foi possível falar com o servidor. Verifique sua conexão.');
+  }
   if (!res.ok) {
     let msg = `Erro ${res.status}`;
     try {
@@ -77,7 +82,12 @@ export async function abrirArquivo(caminho, { nome, baixar = false } = {}) {
     }
     throw new ApiError(res.status, msg);
   }
-  const blob = await res.blob();
+  return res.blob();
+}
+
+/** Baixa um arquivo protegido e abre ou salva no navegador. */
+export async function abrirArquivo(caminho, { nome, baixar = false } = {}) {
+  const blob = await baixarBlob(caminho);
   const url = URL.createObjectURL(blob);
   if (baixar) {
     const a = document.createElement('a');

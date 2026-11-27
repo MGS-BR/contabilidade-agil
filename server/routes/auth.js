@@ -3,14 +3,24 @@ import bcrypt from 'bcryptjs';
 import { query } from '../db.js';
 import { autenticar, carregarUsuario, gerarToken } from '../auth.js';
 import { HttpError, badRequest } from '../errors.js';
+import { bloqueadoPor, registrarFalha, registrarSucesso } from '../limite-login.js';
 
 const router = Router();
+
+const ROTULO_PERFIL = { ADMIN: 'Administrador', CONTADOR: 'Contador', CLIENTE: 'Cliente' };
 
 router.post('/login', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const senha = String(req.body?.senha || '');
-  const perfilEsperado = req.body?.perfil; // 'CONTADOR' | 'CLIENTE' (aba escolhida na tela)
+  const perfilEsperado = req.body?.perfil; // aba escolhida na tela: ADMIN | CONTADOR | CLIENTE
   if (!email || !senha) throw badRequest('Informe e-mail e senha.');
+
+  const ip = req.ip || 'desconhecido';
+  const espera = bloqueadoPor(ip, email);
+  if (espera > 0) {
+    res.setHeader('Retry-After', String(espera));
+    throw new HttpError(429, `Muitas tentativas sem sucesso. Tente de novo em ${Math.ceil(espera / 60)} minuto(s).`);
+  }
 
   const { rows } = await query('SELECT id, senha_hash, perfil, ativo FROM usuario WHERE lower(email) = $1', [email]);
   const u = rows[0];
@@ -22,11 +32,14 @@ router.post('/login', async (req, res) => {
       ok = false; // hash inválido (ex.: conta de serviço) → login negado
     }
   }
-  if (!ok) throw new HttpError(401, 'E-mail ou senha incorretos.');
+  if (!ok) {
+    registrarFalha(ip, email);
+    throw new HttpError(401, 'E-mail ou senha incorretos.');
+  }
+  registrarSucesso(ip, email);
   if (!u.ativo) throw new HttpError(403, 'Usuário desativado. Fale com o escritório.');
-  if (u.perfil === 'ADMIN') throw new HttpError(403, 'O perfil administrador ainda não tem telas nesta versão.');
   if (perfilEsperado && perfilEsperado !== u.perfil) {
-    const aba = u.perfil === 'CONTADOR' ? 'Contador' : 'Cliente';
+    const aba = ROTULO_PERFIL[u.perfil];
     throw new HttpError(403, `Este usuário é do perfil ${aba}. Selecione a aba "${aba}" para entrar.`);
   }
 

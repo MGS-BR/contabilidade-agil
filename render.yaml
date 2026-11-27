@@ -20,5 +20,7 @@ services:
         sync: false
       - key: JWT_SECRET         # chave aleatória para assinar os logins
         generateValue: true
-      - key: DB_AUTO_SETUP      # cria tabelas + carga inicial na 1ª subida, se o banco estiver vazio
+      - key: DB_AUTO_SETUP      # cria tabelas + carga inicial na 1ª subida; depois, aplica as atualizações
         value: "true"
+      - key: STORAGE_DRIVER     # arquivos enviados ficam no PostgreSQL (o disco do Render é temporário)
+        value: banco

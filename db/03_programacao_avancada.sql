@@ -14,7 +14,7 @@
                                fn_usuario_responsavel, fn_saldo_conta,
                                fn_razao_conta
      B. Views ................ vw_balancete, vw_fila_revisao,
-                               vw_painel_pendencias
+                               vw_painel_pendencias, vw_auditoria
      C. Triggers ............. auditoria, validação de item, partidas
                                dobradas (deferida), valor_total,
                                regras do lançamento, atualizado_em
@@ -318,6 +318,53 @@ LEFT JOIN lanc l ON l.cliente_id = c.id
 LEFT JOIN ia     ON ia.cliente_id = c.id;
 
 COMMENT ON VIEW vw_painel_pendencias IS 'Indicadores por empresa: pendências, tempo médio de revisão e taxa de acerto da IA (RF30).';
+
+-- ---------------------------------------------------------------------
+-- B4. vw_auditoria — trilha de auditoria legível (RF29, RNF15).
+--     Junta o nome do usuário e descobre a EMPRESA e o ESCRITÓRIO de
+--     cada evento, para a aplicação filtrar o que cada perfil pode ver:
+--       • cliente → o próprio registro;
+--       • tabelas com cliente_id (documento, lançamento, conta) → a coluna;
+--       • item_lancamento → empresa do lançamento-pai; se o lançamento
+--         já foi excluído, busca no próprio log (LATERAL + índice IDX6).
+--     campos_alterados lista só as colunas que mudaram num UPDATE.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE VIEW vw_auditoria AS
+SELECT  la.id,
+        la.tabela,
+        la.registro_id,
+        la.operacao,
+        la.ocorrido_em,
+        la.usuario_app_id,
+        u.nome                                           AS usuario_nome,
+        u.perfil                                         AS usuario_perfil,
+        emp.cliente_id,
+        COALESCE((d.dados->>'escritorio_id')::BIGINT, c.escritorio_id) AS escritorio_id,
+        CASE WHEN la.operacao = 'U' THEN ARRAY(
+            SELECT n.key FROM jsonb_each(la.dados_novos) n
+            WHERE  n.value IS DISTINCT FROM la.dados_anteriores -> n.key
+            ORDER  BY n.key) END                         AS campos_alterados,
+        la.dados_anteriores,
+        la.dados_novos
+FROM    log_auditoria la
+CROSS JOIN LATERAL (SELECT COALESCE(la.dados_novos, la.dados_anteriores) AS dados) d
+CROSS JOIN LATERAL (
+        SELECT CASE
+                 WHEN la.tabela = 'cliente' THEN la.registro_id
+                 WHEN la.tabela = 'item_lancamento' THEN COALESCE(
+                      (SELECT l.cliente_id FROM lancamento l
+                        WHERE l.id = (d.dados->>'lancamento_id')::BIGINT),
+                      (SELECT (COALESCE(x.dados_novos, x.dados_anteriores)->>'cliente_id')::BIGINT
+                         FROM log_auditoria x
+                        WHERE x.tabela = 'lancamento'
+                          AND x.registro_id = (d.dados->>'lancamento_id')::BIGINT
+                        LIMIT 1))
+                 ELSE (d.dados->>'cliente_id')::BIGINT
+               END AS cliente_id) emp
+LEFT JOIN usuario u ON u.id = la.usuario_app_id
+LEFT JOIN cliente c ON c.id = emp.cliente_id;
+
+COMMENT ON VIEW vw_auditoria IS 'Log de auditoria com usuário, empresa, escritório e colunas alteradas (RF29).';
 
 /* =====================================================================
    C. TRIGGERS

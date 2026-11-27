@@ -1,16 +1,32 @@
 import { useEffect } from 'react';
-import { BookOpen, Building2, ChartColumn, FileText, House, LogOut, TrendingUp, X } from 'lucide-react';
+import { BookOpen, Building2, ChartColumn, ClipboardCheck, FileText, History, House, LogOut, TrendingUp, Users, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { iniciais } from '../lib/format.js';
 
 export const MENU_CONTADOR = [
   { id: 'dashboard', label: 'Dashboard', icon: House },
+  { id: 'fila', label: 'Fila de revisão', icon: ClipboardCheck },
   { id: 'documentos', label: 'Documentos', icon: FileText },
   { id: 'lancamentos', label: 'Lançamentos', icon: TrendingUp },
   { id: 'empresas', label: 'Empresas', icon: Building2 },
   { id: 'plano-de-contas', label: 'Plano de Contas', icon: BookOpen },
   { id: 'relatorios', label: 'Relatórios', icon: ChartColumn },
+  { id: 'auditoria', label: 'Auditoria', icon: History },
 ];
+
+export const MENU_ADMIN = [
+  { id: 'dashboard', label: 'Administração', icon: House },
+  { id: 'usuarios', label: 'Usuários e acessos', icon: Users },
+  { id: 'auditoria', label: 'Auditoria', icon: History },
+];
+
+export const menuDoPerfil = (tipo) => ({ ADMIN: MENU_ADMIN, CONTADOR: MENU_CONTADOR }[tipo] || MENU_CLIENTE);
+
+const SELO = {
+  ADMIN: ['Administrador', 'bg-orange-100 text-orange-700'],
+  CONTADOR: ['Contador', 'bg-purple-100 text-purple-700'],
+  CLIENTE: ['Cliente', 'bg-green-100 text-green-700'],
+};
 
 export const MENU_CLIENTE = [
   { id: 'dashboard', label: 'Meu Painel', icon: House },
@@ -25,7 +41,8 @@ export const MENU_CLIENTE = [
  */
 export default function Sidebar({ paginaAtual, onNavegar, aberto, onFechar }) {
   const { user, logout } = useAuth();
-  const itens = user?.tipo === 'CONTADOR' ? MENU_CONTADOR : MENU_CLIENTE;
+  const itens = menuDoPerfil(user?.tipo);
+  const [selo, corSelo] = SELO[user?.tipo] || SELO.CLIENTE;
 
   useEffect(() => {
     if (!aberto) return undefined;
@@ -78,9 +95,7 @@ export default function Sidebar({ paginaAtual, onNavegar, aberto, onFechar }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-gray-900">{user?.nome}</p>
               <p className="truncate text-xs text-gray-500">{user?.email}</p>
-              <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs ${user?.tipo === 'CONTADOR' ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>
-                {user?.tipo === 'CONTADOR' ? 'Contador' : 'Cliente'}
-              </span>
+              <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs ${corSelo}`}>{selo}</span>
             </div>
           </div>
           <button

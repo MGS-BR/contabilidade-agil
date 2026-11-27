@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, Plus, Save, Search, SquarePen, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, Download, FileUp, Plus, Save, Search, SquarePen, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
-import { api } from '../lib/api.js';
+import { abrirArquivo, api } from '../lib/api.js';
 import { useApi } from '../lib/hooks.js';
 import { moeda } from '../lib/format.js';
 import { TIPOS_CONTA, montarArvore } from '../lib/dominio.js';
 import CompanySelector from '../components/CompanySelector.jsx';
+import ImportarPlano from '../components/ImportarPlano.jsx';
 import { Alert, Badge, Button, Campo, EmptyState, Loading, Modal, PageHeader, inputClass } from '../components/ui.jsx';
 
 /** Filtra a árvore mantendo os ancestrais das contas encontradas. */
@@ -31,6 +32,7 @@ export default function PlanoContas() {
   const [edicao, setEdicao] = useState(null);
   const [excluir, setExcluir] = useState(null);
   const [salvando, setSalvando] = useState(false);
+  const [importar, setImportar] = useState(false);
 
   const arvore = useMemo(() => montarArvore(dados || []), [dados]);
   const q = busca.trim().toLowerCase();
@@ -116,7 +118,13 @@ export default function PlanoContas() {
       <PageHeader
         title="Plano de Contas"
         description="Estrutura de contas contábeis específica de cada empresa"
-        action={empresaId ? <Button icon={Plus} onClick={() => setNova({ codigo: '', nome: '', analitica: true, tipo: 'ATIVO', natureza: 'D' })}>Nova conta</Button> : null}
+        action={empresaId ? (
+          <>
+            <Button variante="secundario" icon={FileUp} onClick={() => setImportar(true)}>Importar CSV</Button>
+            <Button variante="secundario" icon={Download} onClick={() => abrirArquivo(`/empresas/${empresaId}/contas/csv`, { baixar: true, nome: `plano_de_contas_${selectedCompany.nome}.csv` }).catch((err) => setAviso({ tipo: 'erro', texto: err.message }))}>Exportar</Button>
+            <Button icon={Plus} onClick={() => setNova({ codigo: '', nome: '', analitica: true, tipo: 'ATIVO', natureza: 'D' })}>Nova conta</Button>
+          </>
+        ) : null}
       />
       <CompanySelector />
       {!empresaId ? (
@@ -169,7 +177,12 @@ export default function PlanoContas() {
           {carregando && !dados ? (
             <Loading />
           ) : visivel.length === 0 ? (
-            <EmptyState icon={Search} title="Nenhuma conta encontrada">Tente ajustar a busca.</EmptyState>
+            dados?.length === 0 ? (
+              <EmptyState icon={BookOpen} title="Plano de contas vazio">
+                <p>Importe o plano da empresa em CSV ou cadastre as contas uma a uma.</p>
+                <Button icon={FileUp} className="mt-4" onClick={() => setImportar(true)}>Importar CSV</Button>
+              </EmptyState>
+            ) : <EmptyState icon={Search} title="Nenhuma conta encontrada">Tente ajustar a busca.</EmptyState>
           ) : (
             <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 p-3 sm:p-4">
@@ -204,6 +217,8 @@ export default function PlanoContas() {
         rodape={<><Button variante="secundario" onClick={() => setExcluir(null)}>Cancelar</Button><Button variante="perigo" onClick={confirmarExclusao} carregando={salvando}>Excluir</Button></>}>
         <p className="text-sm text-gray-600">Excluir a conta <strong>{excluir?.codigo} — {excluir?.nome}</strong>?</p>
       </Modal>
+      <ImportarPlano empresa={selectedCompany} aberto={importar} onClose={() => setImportar(false)}
+        onImportado={(r) => { setAviso({ tipo: 'sucesso', texto: `Plano importado: ${r.criadas} conta(s) nova(s), ${r.atualizadas} renomeada(s).` }); recarregar(); }} />
     </div>
   );
 }

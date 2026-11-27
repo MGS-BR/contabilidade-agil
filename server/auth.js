@@ -41,7 +41,7 @@ export async function carregarUsuario(id) {
     nome: u.nome,
     email: u.email,
     perfil: u.perfil,
-    tipo: u.perfil === 'CLIENTE' ? 'CLIENTE' : 'CONTADOR',
+    tipo: u.perfil,
     escritorioId: u.escritorio_id,
     empresas: u.empresas,
   };
@@ -60,6 +60,11 @@ export async function autenticar(req, _res, next) {
   const usuario = await carregarUsuario(payload.sub);
   if (!usuario) return next(new HttpError(401, 'Usuário inativo ou removido.'));
   req.usuario = usuario;
+  next();
+}
+
+export function somenteAdmin(req, _res, next) {
+  if (req.usuario?.perfil !== 'ADMIN') return next(forbidden('Ação disponível apenas para administradores.'));
   next();
 }
 
