@@ -14,7 +14,8 @@
     "db:setup": "node server/setup-db.js",
     "db:reset": "node server/setup-db.js --reset",
     "test": "node --test tests/api.test.js",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "node tests/e2e.mjs",
+    "test:foco": "node tests/foco.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.7",

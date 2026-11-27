@@ -58,6 +58,9 @@ async function semVazamento(page, rotulo) {
   check(sw <= w, `${rotulo}: sem rolagem horizontal (scrollWidth ${sw} / largura ${w})`);
 }
 
+// Espera o elemento aparecer (a lista recarrega logo depois do aviso).
+const aparece = (loc) => loc.first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox'] });
 
 for (const [tela, [w, h]] of Object.entries(TELAS)) {
@@ -91,7 +94,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
       await page.getByRole('button', { name: 'Abrir menu' }).click();
       await page.waitForTimeout(250);
       await page.screenshot({ path: `${OUT}${tela}_${perfil.toLowerCase()}_menu-aberto.png` });
-      check(await page.locator('aside').isVisible(), `${tela} ${perfil}: menu abre como gaveta`);
+      check(await aparece(page.locator('aside')), `${tela} ${perfil}: menu abre como gaveta`);
       await page.keyboard.press('Escape');
     }
     check(erros.length === 0, `${tela} ${perfil}: sem erros no console${erros.length ? ` → ${erros.slice(0, 3).join(' | ')}` : ''}`);
@@ -115,7 +118,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
   await page.screenshot({ path: `${OUT}fluxo_painel-documento.png`, fullPage: true });
   await card.getByRole('button', { name: 'Aprovar' }).click();
   await page.getByText(/aprovado\./).waitFor();
-  check(await card.getByText('Aprovado', { exact: true }).isVisible(), 'Fluxo: aprovar sugestão da IA');
+  check(await aparece(card.getByText('Aprovado', { exact: true })), 'Fluxo: aprovar sugestão da IA');
 
   // Novo lançamento manual
   await page.getByRole('button', { name: 'Novo lançamento' }).click();
@@ -126,7 +129,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
   await page.getByLabel('Crédito da partida 2').fill('1250');
   await page.getByRole('button', { name: 'Salvar lançamento' }).click();
   await page.getByText('Lançamento manual registrado e aprovado.').waitFor();
-  check(await page.locator('article', { hasText: 'Compra de impressora (teste E2E)' }).isVisible(), 'Fluxo: lançamento manual com partidas');
+  check(await aparece(page.locator('article', { hasText: 'Compra de impressora (teste E2E)' })), 'Fluxo: lançamento manual com partidas');
 
   // Reprovar exige motivo
   const pend = page.locator('article', { hasText: 'Serviço de limpeza' });
@@ -278,7 +281,7 @@ for (const [tela, [w, h]] of Object.entries(TELAS)) {
   await irPara(page, 'Auditoria', true);
   await page.locator('main ol').getByText('Alteração').first().waitFor();
   await page.screenshot({ path: `${OUT}v2_auditoria-contador.png`, fullPage: true });
-  check(await page.getByText(/Lançamento #\d+/).first().isVisible(), 'v2: trilha de auditoria lista os eventos');
+  check(await aparece(page.getByText(/Lançamento #\d+/).first()), 'v2: trilha de auditoria lista os eventos');
   check(erros.length === 0, `v2 contador: sem erros de página${erros.length ? ` → ${erros.join(' | ')}` : ''}`);
   await ctx.close();
 }

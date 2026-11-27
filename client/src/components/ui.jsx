@@ -92,21 +92,29 @@ export function Loading({ texto = 'Carregando...' }) {
 /** Diálogo modal acessível (Esc fecha, foco vai para o diálogo). */
 export function Modal({ aberto, titulo, onClose, children, largura = 'max-w-lg', rodape, className = '' }) {
   const ref = useRef(null);
+  // onClose costuma chegar como função nova a cada renderização
+  // (onClose={() => ...}). Guardado numa ref, o efeito abaixo roda só
+  // quando o modal ABRE: se dependesse de onClose, cada tecla digitada
+  // num campo do modal devolveria o foco para a janela.
+  const fechar = useRef(onClose);
+  fechar.current = onClose;
   useEffect(() => {
     if (!aberto) return undefined;
-    const tecla = (e) => e.key === 'Escape' && onClose();
+    const tecla = (e) => e.key === 'Escape' && fechar.current?.();
     document.addEventListener('keydown', tecla);
     document.body.style.overflow = 'hidden';
-    ref.current?.focus();
+    // Foco na janela ao abrir (leitores de tela anunciam o título), sem
+    // roubar o foco se algo dentro dela já estiver focado.
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => {
       document.removeEventListener('keydown', tecla);
       document.body.style.overflow = '';
     };
-  }, [aberto, onClose]);
+  }, [aberto]);
   if (!aberto) return null;
   // Portal no <body>: fica fora do #root, o que permite imprimir só o modal.
   return createPortal(
-    <div className="modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-900/50 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay fixed inset-0 z-50 flex items-end justify-center bg-gray-900/50 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && fechar.current?.()}>
       <div
         ref={ref}
         tabIndex={-1}
