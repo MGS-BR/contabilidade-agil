@@ -7,7 +7,12 @@ import { resolverConta } from './contas.js';
  * contábeis fixas, conferidas depois pelo contador (RN01).
  *
  *   Venda (empresa = emitente, saída):  D Clientes/Caixa/Bancos  C Venda de Produtos
- *   Compra (empresa = destinatário):    D Estoque/Uso e consumo/Imobilizado  C Fornecedores/Caixa/Bancos
+ *   Compra (empresa = destinatário):    D Estoque de Mercadorias      C Fornecedores/Caixa/Bancos
+ *
+ * Na compra, o XML não diz para que a mercadoria vai ser usada: o CFOP
+ * da nota é o do EMITENTE (5xxx/6xxx, uma venda para ele). O destino
+ * (revenda, uso e consumo, imobilizado) é decisão de quem recebe, por isso
+ * a sugestão presume revenda com confiança menor e o contador corrige.
  */
 
 export class ErroLeitura extends Error {}
@@ -38,10 +43,6 @@ const FORMAS_PAGAMENTO = {
 };
 // Forma de pagamento → conta da contrapartida (à vista). O resto fica a prazo.
 const CONTA_PAGAMENTO = { '01': 'CAIXA', 16: 'BANCOS', 17: 'BANCOS', 18: 'BANCOS' };
-
-// CFOPs de entrada que não são mercadoria para revenda.
-const CFOP_USO_CONSUMO = new Set(['1407', '2407', '1556', '2556', '3556']);
-const CFOP_IMOBILIZADO = new Set(['1406', '2406', '1551', '2551', '3551']);
 
 /** Lê o XML e devolve os dados da nota (lança ErroLeitura se não der). */
 export function lerNFe(buffer) {
@@ -167,25 +168,13 @@ export function sugerirLancamentoNFe(nota, { cnpjEmpresa, plano }) {
   if (venda) {
     ladoProduto = 'VENDA_PRODUTOS';
     regra = 'Venda de mercadorias';
+  } else if (emitida) {
+    ladoProduto = 'ESTOQUE';
+    regra = 'Entrada emitida pela própria empresa: sugestão provisória como entrada em estoque';
   } else {
-    const cfops = new Set(nota.itens.map((i) => i.cfop));
-    const todos = (conj) => cfops.size > 0 && [...cfops].every((c) => conj.has(c));
-    if (todos(CFOP_USO_CONSUMO)) {
-      ladoProduto = 'USO_CONSUMO';
-      regra = 'Compra para uso e consumo (CFOP)';
-      confianca -= 10;
-    } else if (todos(CFOP_IMOBILIZADO)) {
-      ladoProduto = 'IMOBILIZADO';
-      regra = 'Compra para o ativo imobilizado (CFOP)';
-      confianca -= 10;
-    } else {
-      ladoProduto = 'ESTOQUE';
-      regra = 'Compra de mercadorias para revenda';
-      if ([...cfops].some((c) => CFOP_USO_CONSUMO.has(c) || CFOP_IMOBILIZADO.has(c))) {
-        avisos.push('A nota mistura mercadorias para revenda com itens de consumo/imobilizado: confira a classificação.');
-        confianca -= 20;
-      }
-    }
+    ladoProduto = 'ESTOQUE';
+    regra = 'Compra presumida para revenda (estoque): se for uso e consumo ou imobilizado, corrija a conta';
+    confianca -= 10;
   }
 
   const resolvidas = new Map();
@@ -221,13 +210,13 @@ export function sugerirLancamentoNFe(nota, { cnpjEmpresa, plano }) {
     ...nota,
     itens: nota.itens.slice(0, 50),
     totalItens: nota.itens.length,
-    operacao: venda ? 'Venda' : 'Compra',
+    operacao: venda ? 'Venda' : emitida ? 'Entrada própria' : 'Compra',
     regra,
     avisos,
   };
 
   if (faltando.length) {
-    const nomes = { CAIXA: 'Caixa', BANCOS: 'Bancos', CLIENTES: 'Clientes', FORNECEDORES: 'Fornecedores', ESTOQUE: 'Estoque', USO_CONSUMO: 'Material de uso e consumo', IMOBILIZADO: 'Imobilizado', VENDA_PRODUTOS: 'Venda de produtos' };
+    const nomes = { CAIXA: 'Caixa', BANCOS: 'Bancos', CLIENTES: 'Clientes', FORNECEDORES: 'Fornecedores', ESTOQUE: 'Estoque', VENDA_PRODUTOS: 'Venda de produtos' };
     dados.avisos = [...avisos, `Sem sugestão de lançamento: o plano de contas não tem conta para ${[...new Set(faltando)].map((f) => nomes[f]).join(', ')}. Faça o lançamento manual.`];
     return { dados, lancamentos: [], confianca: null };
   }
@@ -237,7 +226,7 @@ export function sugerirLancamentoNFe(nota, { cnpjEmpresa, plano }) {
     confianca: Math.max(confianca, 0),
     lancamentos: [{
       data: nota.dataEmissao,
-      descricao: `${historico} — ${venda ? 'venda para' : 'compra de'} ${parceiro}`.slice(0, 255),
+      descricao: `${historico} — ${venda ? `venda para ${parceiro}` : emitida ? `entrada emitida pela empresa (${nota.destinatario?.nome || 'sem destinatário'})` : `compra de ${parceiro}`}`.slice(0, 255),
       itens: [...partidas.filter((p) => p.tipo === 'D'), ...partidas.filter((p) => p.tipo === 'C')],
     }],
   };

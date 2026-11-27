@@ -7,7 +7,7 @@ import { bloqueadoPor, registrarFalha, registrarSucesso } from '../limite-login.
 
 const router = Router();
 
-const ROTULO_PERFIL = { ADMIN: 'Administrador', CONTADOR: 'Contador', CLIENTE: 'Cliente' };
+const ROTULO_PERFIL = { ADMIN: 'Admin', CONTADOR: 'Contador', CLIENTE: 'Cliente' }; // nomes das abas da tela de login
 
 router.post('/login', async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();

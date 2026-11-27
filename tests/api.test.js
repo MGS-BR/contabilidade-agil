@@ -540,7 +540,7 @@ test('NF-e XML: processamento em segundo plano gera sugestão por regras e aprov
   assert.equal(l.data, '2026-11-10');
   assert.deepEqual(l.itens.map((i) => [i.conta, i.tipo, i.valor]), [['1.1.03.001', 'D', 750], ['2.1.02.001', 'C', 750]]);
   assert.equal(l.documento.motor, 'XML_PARSER');
-  assert.equal(l.documento.confianca, 100);
+  assert.equal(l.documento.confianca, 90); // compra: revenda presumida
   assert.equal(l.documento.dados.operacao, 'Compra');
   assert.equal(l.documento.dados.itens.length, 2);
 
