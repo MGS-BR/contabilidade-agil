@@ -105,4 +105,4 @@ Todas as rotas exceto `/api/health` e `/api/auth/login` exigem `Authorization: B
 
 - **OCR + IA** (RF14–RF17 para PDF e imagem): PDFs e imagens são guardados e classificados pelo nome do arquivo, mas ficam "Aguardando análise". As sugestões de IA da carga inicial mostram como a revisão funciona. XML e JSON já são lidos de verdade.
 - **E-mail** (RF02 recuperação de senha, RF31 notificações): não há envio de e-mail. Enquanto isso, o administrador/contador redefine senhas pelas telas, e falhas/rejeições aparecem para o cliente na própria lista de documentos.
-- **Arquivos**: guardados no PostgreSQL (tabela `arquivo_documento`), então sobrevivem a deploys no Render. Para volumes grandes, troque `server/storage.js` por um armazenamento de objetos (S3, Cloudflare R2).
+- **Arquivos**: guardados no PostgreSQL (tabela `arquivo_documento`), então sobrevivem a deploys no Render.
