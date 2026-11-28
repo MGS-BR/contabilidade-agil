@@ -68,9 +68,9 @@ npm start                        # http://localhost:3000
 | `npm test` | 26 testes de integração da API (**apaga e recria o banco do `DATABASE_URL`** — use um banco de teste) |
 | `npm run test:e2e` | Testa todas as telas em desktop, tablet e celular (precisa do servidor rodando e do Chrome; veja o cabeçalho de `tests/e2e.mjs`) |
 
-## Publicar
+## Como esta publicado
 
-Hospedagem gratuita com **Render** (aplicação) + **Neon** (banco): passo a passo em [`docs/DEPLOY.md`](docs/DEPLOY.md). O `render.yaml` na raiz já configura o serviço.
+Hospedagem gratuita com **Render** (aplicação) + **Neon** (banco): passo a passo em. O `render.yaml` na raiz já configura o serviço.
 
 ## API
 
